@@ -6,16 +6,22 @@ This fork is [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-
 `main` = upstream + the commits below, re-applied by **rebase** on every upstream sync.
 `upstream-main` is the upstream commit the current overlay is based on; it moves forward at each sync. Each sync is tagged `v<upstream-tag>-adonis.<n>`.
 
+Since v0.23.6 Feishu is not in core (`cad3ea20c7`): it ships as the official `feishu` plugin, and the Feishu
+half of this overlay lives in the plugin fork [Adonis0123/hermes-official-plugins](https://github.com/Adonis0123/hermes-official-plugins/blob/adonis/PATCHES.md) (branch `adonis`,
+installed as `~/.hermes/plugins/feishu`). Patches 2, 6 and 7 are there in full and patch 8 in part; their
+numbers stay so both files tell one story. The overlay commits that moved there (moved to the Feishu plugin,
+已迁到飞书插件): `bf066520345fddfb2d82b02444cccc813f4ef528`, `905d3c0d4bb6633b503d8baf780bbe72076eecf3`, `07ebbd3824942c91f37f947d0e804a6310db581e`, `0c86563dbbfdc284d95f6a9fcb3ab380a27ea18a`, `1660ef513816e0b0eb5bcd0fb62a7649609c0955`, `790897c00378aa449092d3ad6f4d0a8d5407fb68`, `9439ff7d10a6d2bd5d511ec5e9fcfc431b074565`, `8110e0f7ca2d3999031bf4a52caa1d1b70435e60`.
+
 | # | Patch | Area | Upstream-able? |
 |---|-------|------|----------------|
 | 1 | [Keep one edit stream across tool rounds](#1-keep-one-edit-stream-across-tool-rounds) | gateway core | Maybe |
-| 2 | [Quiet Feishu replies, CardKit stream card, plugin send](#2-quiet-feishu-replies-cardkit-stream-card-plugin-send) | Feishu plugin | Partly |
+| 2 | [Quiet Feishu replies, CardKit stream card, plugin send](#2-quiet-feishu-replies-cardkit-stream-card-plugin-send) | moved to the Feishu plugin | Partly |
 | 3 | [Owner tips and a short model line on `/new`](#3-owner-tips-and-a-short-model-line-on-new) | gateway + CLI config | Partly |
 | 4 | [Retry device-code polls on transport errors](#4-retry-device-code-polls-on-transport-errors) | CLI auth | Yes |
 | 5 | [Failed-turn notices follow `display.language`](#5-failed-turn-notices-follow-displaylanguage) | agent + gateway copy | Yes |
-| 6 | [Feishu sender display-name overrides](#6-feishu-sender-display-name-overrides) | Feishu plugin | Yes |
-| 7 | [Optional Feishu stream card header](#7-optional-feishu-stream-card-header) | Feishu plugin | Yes |
-| 8 | [Feishu card clicks get a toast and a delivered confirmation](#8-feishu-card-clicks-get-a-toast-and-a-delivered-confirmation) | Feishu plugin | Yes |
+| 6 | [Feishu sender display-name overrides](#6-feishu-sender-display-name-overrides) | moved to the Feishu plugin | Yes |
+| 7 | [Optional Feishu stream card header](#7-optional-feishu-stream-card-header) | moved to the Feishu plugin | Yes |
+| 8 | [Feishu card clicks get a toast and a delivered confirmation](#8-feishu-card-clicks-get-a-toast-and-a-delivered-confirmation) | gateway core (Feishu half in the plugin) | Yes |
 | 9 | [Shutdown flush keeps a real sender id and drops unowned messages](#9-shutdown-flush-keeps-a-real-sender-id-and-drops-unowned-messages) | gateway core | Yes |
 
 ## 1. Keep one edit stream across tool rounds
@@ -38,52 +44,8 @@ adapter capability rather than a Feishu special case.
 
 ## 2. Quiet Feishu replies, CardKit stream card, plugin send
 
-Commits: [`8d72901724`](https://github.com/Adonis0123/hermes-agent/commit/8d7290172494c4b01c5ad064498ec873dc67eb0d), [`e5d2891fc4`](https://github.com/Adonis0123/hermes-agent/commit/e5d2891fc48ff7a9ca668916b20eac1afa1c90bf), [`c3316c1889`](https://github.com/Adonis0123/hermes-agent/commit/c3316c1889911034fd3dbd3956e984d2fd29bbba), [`641e165291`](https://github.com/Adonis0123/hermes-agent/commit/641e1652910c1a1c8d2d177ea69558c9d22d03dd), [`12d21e2bc8`](https://github.com/Adonis0123/hermes-agent/commit/12d21e2bc82fa749d1cde26759b65066d91fa5b8)
-
-**What it does.**
-
-- `@_all` (@everyone) is not treated as a mention of the bot.
-- Inside a topic the bot already joined, a follow-up reply continues the session without a new @mention.
-- In group chats the first @mention opens a message topic on that message, and replies go there. DMs stay flat.
-- Reactions on bot messages are ignored by default. When routing is on, plain acknowledgement emojis (thumbs-up, OK, ...) are still dropped.
-- Optional CardKit stream card: one card per turn, kept open across tool rounds (patch 1), reopened
-  when CardKit already closed streaming mode, and replaced by a classic message when the card cannot
-  be created, so the start of the answer is never lost.
-- `hermes feishu send`: a plugin CLI command that always posts a classic message. The returned id is
-  a threadable `om_` id, and the text is mirrored into the target session like `hermes send`.
-- Feishu keys in `config.yaml` may sit under `platforms.feishu` or `platforms.feishu.extra`.
-- Markdown tables in the final stream card are rendered as native CardKit tables.
-- Feishu renders a paragraph that follows a list (after a blank line) as part of the list's last item.
-  The final stream card therefore also ends its markdown element at the blank line where a list ends
-  (the next non-blank line is neither a list item nor indented continuation), and the closed card is
-  rebuilt for that split even when it has no table. Fenced code and tables are unchanged.
-- A topic follow-up that @-mentions someone other than the bot is not admitted, so the agent does not act on a message meant for a teammate. Sender names come from the chat members API.
-- A plain reply inside a topic carries `parent_id == root_id`. The quoted text the agent sees is labelled as the topic root, not as a quote, so the agent answers the latest question in the topic.
-
-**Files.** `plugins/platforms/feishu/adapter.py`, `plugins/platforms/feishu/cli.py`,
-`tests/gateway/test_feishu_overlay_contracts.py`, `tests/gateway/test_feishu_stream_card.py`,
-`tests/gateway/test_feishu_native_tables.py`
-
-**Config keys** (`platforms.feishu.extra.*`, env var in brackets; per-chat override via `group_rules.<chat_id>` where noted):
-
-| Key | Default | Meaning |
-|-----|---------|---------|
-| `thread_followup_without_mention` (`FEISHU_THREAD_FOLLOWUP_WITHOUT_MENTION`) | `true` | Topic follow-ups need no @mention |
-| `auto_thread` (`FEISHU_AUTO_THREAD`) | `true` | First group @mention opens a topic |
-| `route_inbound_reactions` (`FEISHU_ROUTE_INBOUND_REACTIONS`) | `false` | Route reactions on bot messages to the agent |
-| `stream_card` (`FEISHU_STREAM_CARD`), per-chat | `false` | Stream answers into a CardKit card |
-| `stream_card_in_thread` (`FEISHU_STREAM_CARD_IN_THREAD`), per-chat | `false` | Also use the card inside topics |
-| `stream_card_title` (`FEISHU_STREAM_CARD_TITLE`), per-chat | `Hermes` | Header title of the stream card |
-
-Card streaming follows the global `streaming.enabled` switch.
-
-**Upstream-able?** Partly.
-The quiet-group defaults (`@_all`, topic follow-up, auto-topic) are owner preferences and
-deliberately contradict three upstream tests in `tests/gateway/test_feishu.py`
-(`test_at_all_still_requires_policy_gate`, `test_explicit_thread_id_is_preserved`,
-`test_regular_reply_root_id_does_not_become_thread_id`). They are skipped on this fork; each skip
-names the overlay contract that covers the same input.
-The CardKit card and `hermes feishu send` are generic and could be offered as separate opt-in PRs.
+Moved to the Feishu plugin fork (moved to the Feishu plugin): see its [PATCHES.md](https://github.com/Adonis0123/hermes-official-plugins/blob/adonis/PATCHES.md).
+Nothing of it is left in core.
 
 ## 3. Owner tips and a short model line on `/new`
 
@@ -140,91 +102,31 @@ constants and `failed_turn_notice(turn_messages)` stay compatible; it takes an o
 
 ## 6. Feishu sender display-name overrides
 
-Commits: `7c03fb094f`.
-
-**What it does.** `platforms.feishu.extra.sender_name_overrides` maps a sender `open_id` to the
-display name used for inbound `SessionSource.user_name` (the `[name] message` prefix the model sees).
-On a hit, `_resolve_sender_profile` uses the override and skips the chat member-list lookup; on a
-miss it behaves exactly as upstream. Keys and values are stripped; blank entries count as unset.
-Outbound @-mentions are untouched.
-
-**Files.** `plugins/platforms/feishu/adapter.py`, `tests/gateway/test_feishu.py`
-
-**Config keys.** `platforms.feishu.extra.sender_name_overrides` (dict, `open_id` -> name; default empty).
-
-**Upstream-able?** Yes. It is a small, opt-in adapter setting.
+Moved to the Feishu plugin fork (moved to the Feishu plugin): see its [PATCHES.md](https://github.com/Adonis0123/hermes-official-plugins/blob/adonis/PATCHES.md).
+Nothing of it is left in core.
 
 ## 7. Optional Feishu stream card header
 
-Commits: `466d1532b7`.
-
-**What it does.** `platforms.feishu.extra.stream_card_header` (env `FEISHU_STREAM_CARD_HEADER`,
-default `true`) controls the blue title bar on the CardKit stream card. When `false`,
-`_build_stream_card_json` leaves `header` out of the schema 2.0 card JSON, so the creating send,
-the finalize native-table swap and the table restore before re-streaming all build the card without
-it. `group_rules.<chat_id>.stream_card_header` overrides per chat; unset inherits the global value.
-With the default the card is identical to upstream plus patch 2.
-
-**Files.** `plugins/platforms/feishu/adapter.py`, `tests/gateway/test_feishu_stream_card.py`
-
-**Config keys.** `platforms.feishu.extra.stream_card_header` (bool, default `true`; per-chat override
-via `group_rules.<chat_id>.stream_card_header`).
-
-**Upstream-able?** Yes. It is a small, opt-in adapter setting.
+Moved to the Feishu plugin fork (moved to the Feishu plugin): see its [PATCHES.md](https://github.com/Adonis0123/hermes-official-plugins/blob/adonis/PATCHES.md).
+Nothing of it is left in core.
 
 ## 8. Feishu card clicks get a toast and a delivered confirmation
 
-Commits: `6ade334c73`.
+The adapter half (reply anchor, toast, the `card_click` fast lane in the synthetic-event mixin) moved to the
+Feishu plugin fork, see its [PATCHES.md](https://github.com/Adonis0123/hermes-official-plugins/blob/adonis/PATCHES.md). The core half stays here:
 
-**What it does.** A card button click is routed as a synthetic event whose `message_id` is the
-callback token (`c-…`, kept for dedup), and the gateway hands that id back as `reply_to`. Feishu's
-reply API rejects it (`99992354 not a valid {open_message_id}`), so the confirmation of every click
-was lost on the stream card and on the post/text fallback. `_send_raw_message` now replies only to
-an `om_` message id; any other `reply_to` is dropped, so the message is posted to the chat (or
-anchored on an `om_` `reply_to_message_id` / `thread_id` from the metadata, as before).
-`_card_reply_anchor` no longer passes a non-`om_` id through. Replies to `om_` ids are unchanged.
+When a plugin registered a card click's command, the plugin's adapter marks the event
+`_hermes_plugin_command_inline`. The runner's `_handle_message` honours the mark right after admission
+(authorization, `pre_gateway_dispatch`, estop) and before `_hm_pre_turn_intercepts`:
+`_hm_dispatch_inline_plugin_command` applies the idle path's slash access gate and command hooks, runs the
+plugin through `_hm_dispatch_quick_and_plugin_commands`, and returns. It never queues behind, interrupts or
+starts an agent turn, even when the handler raised. Concurrent clicks each run.
 
-A plugin card takes a moment to settle after a click, and the callback used to answer with nothing.
-`_on_card_action_trigger` now answers a click it forwards as a synthetic `/card` command with an
-`info` toast, `platform.feishu.card_action.received` ("Got it, working on it…"), seen by the clicker
-only. A click that could not be scheduled, and the approval / update-prompt / clarify / picker
-buttons, answer as before. `_card_toast` takes the toast type (default `warning`).
+**Files.** `gateway/run_inbound.py`
 
-Plugin card clicks no longer queue. The synthetic `/card` command went through the chat's guarded
-pipeline, so while the chat had an agent turn running, or an earlier click was still in its handler,
-the click waited for that turn and the clicker got the "queued for the next turn" ack. Now, when a
-plugin registered the click's command, `_dispatch_card_plugin_command` skips the per-chat lock and the
-session guard, marks the event `_hermes_plugin_command_inline` and dispatches it inline
-(`_dispatch_inline_reply`, as a bypass command). The runner's `_handle_message` honours the mark right
-after admission (authorization, `pre_gateway_dispatch`, estop): `_hm_dispatch_inline_plugin_command`
-applies the idle path's slash access gate and command hooks, runs the plugin through
-`_hm_dispatch_quick_and_plugin_commands` (drain gate and quick commands first, plugin session context included), and returns. It never queues behind,
-interrupts or starts an agent turn, even when the handler raised. Concurrent clicks each run.
-The handler's non-empty reply is sent to the chat under the reply-anchor rule above. Duplicate tokens
-are still dropped. Built-in commands, unregistered commands, typed messages and other platforms keep
-the guarded path.
+**Config keys.** None.
 
-Card clicks and reactions run upstream's `FeishuSyntheticEventsMixin`
-(`adapter_synthetic_events.py`), so each must pass `_admit_synthetic` (the text admission gate) before
-it is routed; the fast lane starts only after that. Older copies of `_handle_reaction_event`,
-`_handle_card_action_event` and `_dispatch_synthetic_event` in `adapter.py` used to shadow the mixin
-and skip the gate; they are gone. Their overlay deltas live in the mixin: the `card_click` fast lane,
-the sender name from the chat members API (`_resolve_sender_profile(..., chat_id=)`), and patch 2's
-reaction gates (`route_inbound_reactions`, silent acknowledgement emojis), which drop a reaction
-before admission. `tests/gateway/test_feishu_bot_admission.py` adapts upstream's inputs to these
-deltas: its fake sender lookup takes `chat_id`, its reaction helper turns routing on and uses a
-non-acknowledgement emoji.
-
-**Files.** `plugins/platforms/feishu/adapter.py`, `plugins/platforms/feishu/adapter_synthetic_events.py`,
-`gateway/run_inbound.py`, `locales/*.yaml` (the 17 bundled languages),
-`tests/gateway/test_feishu_reply_target.py`, `tests/gateway/test_feishu_approval_buttons.py`,
-`tests/gateway/test_feishu_bot_admission.py`
-
-**Config keys.** None. The toast text is the locale key above, so a user overlay
-`<home>/locales/<lang>.yaml` can reword it.
-
-**Upstream-able?** Yes. The post/text half is an upstream bug and the toast is generic; the stream
-card half needs patch 2.
+**Upstream-able?** Yes, together with the plugin half.
 
 ## 9. Shutdown flush keeps a real sender id and drops unowned messages
 
@@ -282,13 +184,12 @@ git branch -f upstream-main upstream/main
 git rebase upstream-main                      # re-apply the overlay
 git range-diff "$old_base"..pre-sync upstream-main..main   # review each patch after the rebase
 git log --oneline "$old_base"..pre-sync   # every overlay commit must show up in the range-diff
-scripts/run_tests.sh tests/gateway/test_feishu.py -q   # the 3 cases in patch 2 are skipped, not failing
-scripts/run_tests.sh tests/gateway/test_feishu_overlay_contracts.py \
-  tests/gateway/test_feishu_stream_card.py tests/gateway/test_reset_display_tips.py \
+scripts/run_tests.sh tests/gateway/test_reset_display_tips.py \
   tests/gateway/test_session_info.py tests/hermes_cli/test_display_tips.py \
-  tests/gateway/test_feishu_native_tables.py tests/agent/test_turn_failure_copy_language.py \
-  tests/hermes_cli/test_auth_nous_provider.py tests/gateway/test_feishu_reply_target.py \
-  tests/gateway/test_feishu_approval_buttons.py tests/agent/test_i18n.py -q
+  tests/agent/test_turn_failure_copy_language.py tests/hermes_cli/test_auth_nous_provider.py \
+  tests/gateway/test_shutdown_flush.py tests/agent/test_i18n.py -q
+# Feishu half: rebase the plugin fork's `adonis` onto the sha in plugin-catalog/feishu.yaml, then run its
+# suite (see that repo's PATCHES.md, "Tests").
 hermes feishu send --help >/dev/null   # plugin CLI that scripts post through
 BASE=$(git describe --tags --abbrev=0 upstream-main)   # e.g. v2026.9.21
 TAG="$BASE-adonis.<n>"; echo "$TAG"   # n = 1, 2, ... per sync on the same upstream tag
