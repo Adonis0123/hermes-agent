@@ -10,14 +10,18 @@
 | # | 补丁 | 范围 | 能否提交上游 |
 |---|------|------|--------------|
 | 1 | [跨工具轮保持同一条编辑流](#1-跨工具轮保持同一条编辑流) | gateway 核心 | 也许 |
-| 2 | [飞书安静回复、CardKit 流式卡片、插件发送命令](#2-飞书安静回复cardkit-流式卡片插件发送命令) | 飞书插件 | 部分可以 |
+| 2 | [飞书安静回复、CardKit 流式卡片、插件发送命令](#2-飞书安静回复cardkit-流式卡片插件发送命令) | 已迁到飞书插件 | 部分可以 |
 | 3 | [`/new` 自定义提示语和精简模型行](#3-new-自定义提示语和精简模型行) | gateway + CLI 配置 | 部分可以 |
 | 4 | [设备码轮询遇到网络错误时重试](#4-设备码轮询遇到网络错误时重试) | CLI 认证 | 可以 |
 | 5 | [失败轮提示跟随 `display.language`](#5-失败轮提示跟随-displaylanguage) | agent + gateway 文案 | 可以 |
-| 6 | [飞书发送者显示名覆盖](#6-飞书发送者显示名覆盖) | 飞书插件 | 可以 |
-| 7 | [飞书流式卡片标题栏可关闭](#7-飞书流式卡片标题栏可关闭) | 飞书插件 | 可以 |
-| 8 | [飞书卡片按钮点击后有提示且确认能发到群里](#8-飞书卡片按钮点击后有提示且确认能发到群里) | 飞书插件 | 可以 |
+| 6 | [飞书发送者显示名覆盖](#6-飞书发送者显示名覆盖) | 已迁到飞书插件 | 可以 |
+| 7 | [飞书流式卡片标题栏可关闭](#7-飞书流式卡片标题栏可关闭) | 已迁到飞书插件 | 可以 |
+| 8 | [飞书卡片按钮点击后有提示且确认能发到群里](#8-飞书卡片按钮点击后有提示且确认能发到群里) | gateway 核心（飞书那半在插件） | 可以 |
 | 9 | [关机暂存记下真实发送人，删掉无主消息](#9-关机暂存记下真实发送人删掉无主消息) | gateway 核心 | 可以 |
+
+v0.23.6 起飞书不在核心里了（`cad3ea20c7`），改由官方 `feishu` 插件提供。叠层里飞书那一半放在插件 fork
+[Adonis0123/hermes-official-plugins](https://github.com/Adonis0123/hermes-official-plugins/blob/adonis/PATCHES.md)（分支 `adonis`，装在 `~/.hermes/plugins/feishu`）。补丁 2、6、7
+整个在那边，补丁 8 一部分在那边；编号不变。已迁到飞书插件的叠层提交：`bf066520345fddfb2d82b02444cccc813f4ef528`、`905d3c0d4bb6633b503d8baf780bbe72076eecf3`、`07ebbd3824942c91f37f947d0e804a6310db581e`、`0c86563dbbfdc284d95f6a9fcb3ab380a27ea18a`、`1660ef513816e0b0eb5bcd0fb62a7649609c0955`、`790897c00378aa449092d3ad6f4d0a8d5407fb68`、`9439ff7d10a6d2bd5d511ec5e9fcfc431b074565`、`8110e0f7ca2d3999031bf4a52caa1d1b70435e60`。
 
 ## 1. 跨工具轮保持同一条编辑流
 
@@ -37,48 +41,7 @@
 
 ## 2. 飞书安静回复、CardKit 流式卡片、插件发送命令
 
-提交：[`8d72901724`](https://github.com/Adonis0123/hermes-agent/commit/8d7290172494c4b01c5ad064498ec873dc67eb0d), [`e5d2891fc4`](https://github.com/Adonis0123/hermes-agent/commit/e5d2891fc48ff7a9ca668916b20eac1afa1c90bf), [`c3316c1889`](https://github.com/Adonis0123/hermes-agent/commit/c3316c1889911034fd3dbd3956e984d2fd29bbba), [`641e165291`](https://github.com/Adonis0123/hermes-agent/commit/641e1652910c1a1c8d2d177ea69558c9d22d03dd), [`12d21e2bc8`](https://github.com/Adonis0123/hermes-agent/commit/12d21e2bc82fa749d1cde26759b65066d91fa5b8)
-
-**作用。**
-
-- `@_all`（@所有人）不算 @ 机器人。
-- 机器人已加入的话题里，后续回复不用重新 @ 也能接着对话。
-- 群聊里第一次 @ 会在该消息上开话题，回复发进话题。私聊保持平铺。
-- 默认忽略别人对机器人消息的表情回应。打开转发后，点赞、OK 这类确认表情仍会丢弃。
-- 可选 CardKit 流式卡片：每轮一张卡片，跨工具轮保持打开（补丁 1）；CardKit 已关闭流式模式时重新打开；
-  卡片建不出来时改发普通消息，回答开头不会丢。
-- `hermes feishu send`：插件 CLI 命令，总是发普通消息。返回的 id 是可开话题的 `om_` id，
-  文本会像 `hermes send` 一样同步进目标会话。
-- `config.yaml` 里的飞书配置项可以放在 `platforms.feishu` 或 `platforms.feishu.extra` 下。
-- 流式卡片收尾时，markdown 表格渲染成 CardKit 原生表格。
-- 飞书会把列表后空一行的段落渲染进列表最后一项。流式卡片收尾时，列表结束处的空行（下一个非空行
-  既不是列表项也不是缩进续行）也会切开 markdown 元素；没有表格的卡片也会为此重建一次。代码块和表格不变。
-- 话题里的追问如果 @ 的是别人而不是机器人，不会被接收，agent 不会去执行发给同事的话。发送人名字从群成员接口取。
-- 话题里不点引用直接回复时，飞书给的 `parent_id` 等于 `root_id`。agent 看到的引用内容会标成「话题首条」而不是引用，agent 按话题里最新的提问作答。
-
-**文件。** `plugins/platforms/feishu/adapter.py`、`plugins/platforms/feishu/cli.py`、
-`tests/gateway/test_feishu_overlay_contracts.py`、`tests/gateway/test_feishu_stream_card.py`、
-`tests/gateway/test_feishu_native_tables.py`
-
-**配置项**（`platforms.feishu.extra.*`，括号内是环境变量；标"按群"的可在 `group_rules.<chat_id>` 单独覆盖）：
-
-| 配置项 | 默认值 | 含义 |
-|--------|--------|------|
-| `thread_followup_without_mention`（`FEISHU_THREAD_FOLLOWUP_WITHOUT_MENTION`） | `true` | 话题内后续回复无需 @ |
-| `auto_thread`（`FEISHU_AUTO_THREAD`） | `true` | 群里第一次 @ 开话题 |
-| `route_inbound_reactions`（`FEISHU_ROUTE_INBOUND_REACTIONS`） | `false` | 把对机器人消息的表情回应转给 agent |
-| `stream_card`（`FEISHU_STREAM_CARD`），按群 | `false` | 回答流式写进 CardKit 卡片 |
-| `stream_card_in_thread`（`FEISHU_STREAM_CARD_IN_THREAD`），按群 | `false` | 话题内也用卡片 |
-| `stream_card_title`（`FEISHU_STREAM_CARD_TITLE`），按群 | `Hermes` | 流式卡片的标题 |
-
-卡片流式跟随全局 `streaming.enabled` 开关。
-
-**能否提交上游？** 部分可以。
-群聊安静默认值（`@_all`、话题续聊、自动开话题）是个人偏好，与 `tests/gateway/test_feishu.py` 里三条上游测试
-（`test_at_all_still_requires_policy_gate`、`test_explicit_thread_id_is_preserved`、
-`test_regular_reply_root_id_does_not_become_thread_id`）故意相反。这三条在本 fork 上标为 skip，
-每条都写明由哪条叠层契约测试覆盖同样的输入。
-CardKit 卡片和 `hermes feishu send` 是通用能力，可以拆成独立的可选 PR。
+已迁到飞书插件 fork，见那边的 [PATCHES.md](https://github.com/Adonis0123/hermes-official-plugins/blob/adonis/PATCHES.md)。核心里不再有它的内容。
 
 ## 3. `/new` 自定义提示语和精简模型行
 
@@ -129,79 +92,27 @@ CardKit 卡片和 `hermes feishu send` 是通用能力，可以拆成独立的�
 
 ## 6. 飞书发送者显示名覆盖
 
-提交：`7c03fb094f`。
-
-**作用。** `platforms.feishu.extra.sender_name_overrides` 把发送者 `open_id` 映射到入站
-`SessionSource.user_name` 用的显示名（即模型看到的 `[名字] 消息` 前缀）。命中时
-`_resolve_sender_profile` 直接用覆盖名，不查群成员列表；未命中与上游一致。键和值都做 strip，
-空值视为未配置。出站 @ 不受影响。
-
-**文件。** `plugins/platforms/feishu/adapter.py`、`tests/gateway/test_feishu.py`
-
-**配置项。** `platforms.feishu.extra.sender_name_overrides`（dict，`open_id` -> 显示名；默认为空）。
-
-**能否提交上游？** 可以。改动小，是可选的适配器配置。
+已迁到飞书插件 fork，见那边的 [PATCHES.md](https://github.com/Adonis0123/hermes-official-plugins/blob/adonis/PATCHES.md)。核心里不再有它的内容。
 
 ## 7. 飞书流式卡片标题栏可关闭
 
-提交：`466d1532b7`。
-
-**作用。** `platforms.feishu.extra.stream_card_header`（环境变量 `FEISHU_STREAM_CARD_HEADER`，
-默认 `true`）控制 CardKit 流式卡片顶部的蓝色标题栏。设为 `false` 时，`_build_stream_card_json`
-生成的 schema 2.0 卡片 JSON 不带 `header`，创建卡片、封卡后换原生表格、重新流式前还原表格三条路径
-都不带标题栏。`group_rules.<chat_id>.stream_card_header` 可按群覆盖，未设则继承全局。
-默认值下卡片与上游加补丁 2 一致。
-
-**文件。** `plugins/platforms/feishu/adapter.py`、`tests/gateway/test_feishu_stream_card.py`
-
-**配置项。** `platforms.feishu.extra.stream_card_header`（bool，默认 `true`；可用
-`group_rules.<chat_id>.stream_card_header` 按群覆盖）。
-
-**能否提交上游？** 可以。改动小，是可选的适配器配置。
+已迁到飞书插件 fork，见那边的 [PATCHES.md](https://github.com/Adonis0123/hermes-official-plugins/blob/adonis/PATCHES.md)。核心里不再有它的内容。
 
 ## 8. 飞书卡片按钮点击后有提示且确认能发到群里
 
-提交：`6ade334c73`。
+适配器那一半（回复锚点、toast、合成事件 mixin 里的 `card_click` 快速通道）已迁到飞书插件 fork，见那边的
+[PATCHES.md](https://github.com/Adonis0123/hermes-official-plugins/blob/adonis/PATCHES.md)。核心里留下的部分：
 
-**作用。** 卡片按钮点击会被包成一条合成事件，它的 `message_id` 是回调 token（`c-…`，去重靠它），
-网关再把这个 id 当 `reply_to` 传回适配器。飞书回复接口不认它
-（`99992354 not a valid {open_message_id}`），所以每次点击后的确认都发不出去，流式卡片和
-post/text 回退两条路径都一样。现在 `_send_raw_message` 只回复 `om_` 开头的消息 id；其他
-`reply_to` 一律丢弃，消息改发到群里（metadata 里有 `om_` 的 `reply_to_message_id` / `thread_id`
-时照旧用它们）。`_card_reply_anchor` 不再把非 `om_` 的 id 原样放过。回复 `om_` id 的行为不变。
+插件注册了卡片点击对应的命令时，插件适配器给事件打上 `_hermes_plugin_command_inline`。runner 的
+`_handle_message` 在准入（鉴权、`pre_gateway_dispatch`、estop）之后、`_hm_pre_turn_intercepts` 之前认这个标记：
+`_hm_dispatch_inline_plugin_command` 走空闲路径的斜杠命令权限和命令 hook，经
+`_hm_dispatch_quick_and_plugin_commands` 跑插件，然后返回。它不排队、不打断、也不启动 agent 轮次，处理函数报错也一样。
 
-插件卡片在点击后要过一会儿才改完，回调原先什么都不回。现在 `_on_card_action_trigger` 对转成
-合成 `/card` 命令的点击回一个 `info` 类型的 toast，文案是 `platform.feishu.card_action.received`
-（「已收到，处理中…」），只有点击人看得到。没能调度的点击，以及审批、更新确认、clarify、picker
-按钮，应答不变。`_card_toast` 多了一个 toast 类型参数（默认 `warning`）。
+**文件。** `gateway/run_inbound.py`
 
-插件卡片的点击不再排队。合成的 `/card` 命令原先走该群的受控管线：群里有一轮 agent 在跑，或上一次
-点击还在处理时，点击要等那一轮结束，点击人收到「已排队至下一回合」。现在只要点击的命令是插件注册的，
-`_dispatch_card_plugin_command` 就跳过按群的锁和会话占位，给事件打上 `_hermes_plugin_command_inline`
-标记，像 bypass 命令一样内联派发（`_dispatch_inline_reply`）。runner 的 `_handle_message` 在准入
-（授权、`pre_gateway_dispatch`、estop）之后认这个标记：`_hm_dispatch_inline_plugin_command` 套用
-空闲路径的斜杠命令权限和命令 hook，经 `_hm_dispatch_quick_and_plugin_commands`（含 drain 闸和快捷命令）跑插件（带插件会话上下文），
-然后直接返回。它不会排在 agent 那一轮后面，不会打断它，也不会新开一轮，handler 抛错时也一样。
-同时点的几次各自执行。handler 返回的非空文本按上面的回复锚点规则发到群里。重复 token 照旧丢弃。
-内置命令、没注册的命令、打字消息和其他平台仍走受控管线。
+**配置项。** 无。
 
-卡片点击和表情回应走上游的 `FeishuSyntheticEventsMixin`（`adapter_synthetic_events.py`），路由前都要
-先过 `_admit_synthetic`（和文字消息同一道准入检查），快通道在准入之后才开始。`adapter.py` 里原先的
-`_handle_reaction_event`、`_handle_card_action_event`、`_dispatch_synthetic_event` 旧副本盖住了 mixin，
-跳过了这道检查，现已删掉。旧副本里的叠层改动搬进了 mixin：`card_click` 快通道、用群成员接口取
-发送人名字（`_resolve_sender_profile(..., chat_id=)`）、补丁 2 的表情回应开关
-（`route_inbound_reactions` 和静默确认表情），后者在准入前丢弃回应。
-`tests/gateway/test_feishu_bot_admission.py` 按这些改动调整了上游用例的输入：假的发送人查询接受
-`chat_id`，表情回应的 helper 打开转发、改用非确认类表情。
-
-**文件。** `plugins/platforms/feishu/adapter.py`、`plugins/platforms/feishu/adapter_synthetic_events.py`、
-`gateway/run_inbound.py`、`locales/*.yaml`（内置的 17 种语言）、`tests/gateway/test_feishu_reply_target.py`、
-`tests/gateway/test_feishu_approval_buttons.py`、`tests/gateway/test_feishu_bot_admission.py`
-
-**配置项。** 无。toast 文案是上面那个 locale 键，可在用户 overlay `<home>/locales/<lang>.yaml`
-里改写。
-
-**能否提交上游？** 可以。post/text 那一半是上游 bug，toast 是通用改进；流式卡片那一半依赖补丁 2。
+**能否上游？** 可以，要和插件那一半一起提。
 
 ## 9. 关机暂存记下真实发送人，删掉无主消息
 
@@ -252,13 +163,11 @@ git branch -f upstream-main upstream/main
 git rebase upstream-main                      # 重新叠加 overlay
 git range-diff "$old_base"..pre-sync upstream-main..main   # 逐个核对 rebase 后的补丁
 git log --oneline "$old_base"..pre-sync   # 每个叠层提交都要在 range-diff 里找到去向
-scripts/run_tests.sh tests/gateway/test_feishu.py -q   # 补丁 2 列出的 3 条是 skip，不是失败
-scripts/run_tests.sh tests/gateway/test_feishu_overlay_contracts.py \
-  tests/gateway/test_feishu_stream_card.py tests/gateway/test_reset_display_tips.py \
+scripts/run_tests.sh tests/gateway/test_reset_display_tips.py \
   tests/gateway/test_session_info.py tests/hermes_cli/test_display_tips.py \
-  tests/gateway/test_feishu_native_tables.py tests/agent/test_turn_failure_copy_language.py \
-  tests/hermes_cli/test_auth_nous_provider.py tests/gateway/test_feishu_reply_target.py \
-  tests/gateway/test_feishu_approval_buttons.py tests/agent/test_i18n.py -q
+  tests/agent/test_turn_failure_copy_language.py tests/hermes_cli/test_auth_nous_provider.py \
+  tests/gateway/test_shutdown_flush.py tests/agent/test_i18n.py -q
+# 飞书那一半：把插件 fork 的 adonis 分支 rebase 到 plugin-catalog/feishu.yaml 里的 sha，再跑它的测试（见那边 PATCHES.md 的 Tests）
 hermes feishu send --help >/dev/null   # 脚本靠这个插件 CLI 发消息
 BASE=$(git describe --tags --abbrev=0 upstream-main)   # 例如 v2026.9.21
 TAG="$BASE-adonis.<n>"; echo "$TAG"   # 同一上游 tag 下每次同步 n = 1, 2, ...
