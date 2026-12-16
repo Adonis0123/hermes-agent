@@ -1022,11 +1022,13 @@ class SQLiteSessionRepository:
             )
 
     def list_gateway_sessions(
-        self, *, platform: Optional[str] = None, active_only: bool = True
+        self, *, platform: Optional[str] = None, active_only: bool = True, compact_rows: bool = False
     ) -> tuple[SessionRecencyEntry, ...]:
         holder = self._store.holder()
         with refusals(holder):
-            rows = list_gateway_sessions(holder, platform=platform, active_only=active_only)
+            rows = list_gateway_sessions(
+                holder, platform=platform, active_only=active_only, compact_rows=compact_rows
+            )
         return tuple(_recency_entry(row) for row in rows)
 
     def list_recent_sessions(self, query: RecentBrowseQuery) -> tuple[RecentSessionEntry, ...]:

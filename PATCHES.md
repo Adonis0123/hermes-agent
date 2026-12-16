@@ -23,6 +23,7 @@ numbers stay so both files tell one story. The overlay commits that moved there 
 | 7 | [Optional Feishu stream card header](#7-optional-feishu-stream-card-header) | moved to the Feishu plugin | Yes |
 | 8 | [Feishu card clicks get a toast and a delivered confirmation](#8-feishu-card-clicks-get-a-toast-and-a-delivered-confirmation) | gateway core (Feishu half in the plugin) | Yes |
 | 9 | [Shutdown flush keeps a real sender id and drops unowned messages](#9-shutdown-flush-keeps-a-real-sender-id-and-drops-unowned-messages) | gateway core | Yes |
+| 10 | [Gateway session listing avoids SQLite temp-sort disk spills and skips `system_prompts` for compact callers](#10-gateway-session-listing-avoids-sqlite-temp-sort-disk-spills-and-skips-system_prompts-for-compact-callers) | persistence + gateway | Yes |
 
 ## 1. Keep one edit stream across tool rounds
 
@@ -170,6 +171,38 @@ with its first 200 characters in the log.
 drop the recovery half. Keep `test_real_message_event_stores_sender_id_string` and
 `test_recover_deletes_payload_no_session_owns` until both are gone, then remove this entry.
 
+## 10. Gateway session listing avoids SQLite temp-sort disk spills and skips `system_prompts` for compact callers
+
+**What it does.** `persistence.sqlite.conversation._store.gateway.list_gateway_sessions` used to run
+`ORDER BY last_active DESC` in SQLite over `SELECT sessions.*, COALESCE(sp.prompt, sessions.system_prompt) ...`.
+Because `last_active` is a correlated scalar expression with no `LIMIT`, SQLite materialized a
+temporary B-tree sorter (`USE TEMP B-TREE FOR ORDER BY`) containing every matched row's wide
+`system_prompts.prompt` text, spilling tens of megabytes to temporary sort files on every 5-minute
+`channel_directory.json` refresh.
+
+Now `list_gateway_sessions` drops SQL `ORDER BY` and sorts the returned rows in Python with
+`_sqlite_desc_sort_key` (matching SQLite's `ORDER BY ... DESC` storage-class order including `NULL`s),
+so neither full nor compact reads trigger a SQLite external sort. It also adds `compact_rows: bool = False`
+(matching `list_sessions` and `summary`): when `True`, it projects `_compact_session_cols` and skips
+the `LEFT JOIN system_prompts`. If an unmigrated legacy `state.db` opened read-only lacks newer
+`SCHEMA_SQL` columns (`OperationalError: no such column`), it falls back to `PRAGMA table_info(sessions)`
+(read-only, no migration) to project the table's live non-prompt columns. Both
+`gateway/channel_directory.py::_build_from_sessions_db` and `hermes_cli/status.py::_render_sessions` pass
+`compact_rows=True` since neither reads `system_prompt`.
+
+**Files.** `persistence/sqlite/conversation/_store/gateway.py`, `persistence/conversation/sessions.py`,
+`persistence/sqlite/conversation/sessions.py`, `gateway/channel_directory.py`, `hermes_cli/status.py`,
+`tests/contracts/_reference/conversation/sessions_listing.py`,
+`tests/persistence_sqlite/conversation/test_gateway_listing_no_temp_sort.py`
+
+**Config keys.** None.
+
+**Upstream-able?** Yes. Pure performance and disk-write fix with full backward compatibility.
+
+**Dropping it.** When upstream's `list_gateway_sessions` no longer uses `USE TEMP B-TREE FOR ORDER BY`
+and `_build_from_sessions_db` skips reading `system_prompts`, drop this patch and keep
+`tests/persistence_sqlite/conversation/test_gateway_listing_no_temp_sort.py` only until verified upstream.
+
 ## Sync procedure
 
 Run in the fork checkout, with `origin` = this repo and `upstream` = NousResearch
@@ -187,7 +220,8 @@ git log --oneline "$old_base"..pre-sync   # every overlay commit must show up in
 scripts/run_tests.sh tests/gateway/test_reset_display_tips.py \
   tests/gateway/test_session_info.py tests/hermes_cli/test_display_tips.py \
   tests/agent/test_turn_failure_copy_language.py tests/hermes_cli/test_auth_nous_provider.py \
-  tests/gateway/test_shutdown_flush.py tests/agent/test_i18n.py -q
+  tests/gateway/test_shutdown_flush.py tests/agent/test_i18n.py \
+  tests/persistence_sqlite/conversation/test_gateway_listing_no_temp_sort.py -q
 # Feishu half: rebase the plugin fork's `adonis` onto the sha in plugin-catalog/feishu.yaml, then run its
 # suite (see that repo's PATCHES.md, "Tests").
 hermes feishu send --help >/dev/null   # plugin CLI that scripts post through
