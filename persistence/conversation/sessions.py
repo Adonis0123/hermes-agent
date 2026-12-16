@@ -1292,9 +1292,9 @@ class SessionRepository(Protocol):
         ...
 
     def list_gateway_sessions(
-        self, *, platform: Optional[str] = None, active_only: bool = True
+        self, *, platform: Optional[str] = None, active_only: bool = True, compact_rows: bool = False
     ) -> tuple[SessionRecencyEntry, ...]:
-        """For every routing key the newest-started rows, filtered by platform (ASCII case-insensitive) and liveness, most recently active first."""
+        """For every routing key the newest-started rows, filtered by platform (ASCII case-insensitive) and liveness, most recently active first. ``compact_rows=True`` omits ``system_prompt``, ``system_prompt_hash`` and ``git_metadata_generation``."""
         ...
 
     def list_recent_sessions(self, query: RecentBrowseQuery) -> tuple[RecentSessionEntry, ...]:

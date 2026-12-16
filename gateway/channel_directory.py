@@ -390,7 +390,9 @@ def _build_from_sessions_db(platform_name: str) -> list[dict[str, str]]:
     def _origins() -> Iterable[tuple[dict[str, Any], Any]]:
         from persistence_assembly import open_persistence, profile_scope
         with open_persistence(profile_scope()) as store:
-            entries = store.sessions.list_gateway_sessions(platform=platform_name, active_only=False)
+            entries = store.sessions.list_gateway_sessions(
+                platform=platform_name, active_only=False, compact_rows=True
+            )
         for entry in entries:
             session = entry.session
             origin = session.origin

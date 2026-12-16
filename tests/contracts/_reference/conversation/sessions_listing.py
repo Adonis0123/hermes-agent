@@ -483,7 +483,7 @@ class SessionListingMixin:
         )
 
     def list_gateway_sessions(
-        self, *, platform: Optional[str] = None, active_only: bool = True
+        self, *, platform: Optional[str] = None, active_only: bool = True, compact_rows: bool = False
     ) -> tuple[SessionRecencyEntry, ...]:
         scope = self._backend.scope
         keyed = [row for row in self._table(scope).values() if row["session_key"] is not None]
@@ -498,10 +498,13 @@ class SessionListingMixin:
             and (not platform or ascii_lower(row["source"] or "") == ascii_lower(platform))
             and not (active_only and row["ended_at"] is not None)
         ]
-        return tuple(
-            SessionRecencyEntry(session=self._listed_record(scope, row), last_active=last_active)
-            for last_active, row in self._recency(scope, rows)
-        )
+        entries: list[SessionRecencyEntry] = []
+        for last_active, row in self._recency(scope, rows):
+            record = self._listed_record(scope, row)
+            if compact_rows:
+                record = dataclasses.replace(record, system_prompt=None, system_prompt_hash=None, git_metadata_generation=0)
+            entries.append(SessionRecencyEntry(session=record, last_active=last_active))
+        return tuple(entries)
 
     def lifecycle_statuses(self, session_ids: Sequence[SessionId]) -> Mapping[SessionId, SessionLifecycleStatus]:
         scope = self._backend.scope

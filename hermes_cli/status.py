@@ -290,7 +290,7 @@ def _render_sessions(ctx):
     try:
         from persistence_assembly import open_persistence_reader
         with open_persistence_reader(get_hermes_home()) as store:
-            gateway_rows = store.sessions.list_gateway_sessions(active_only=True)
+            gateway_rows = store.sessions.list_gateway_sessions(active_only=True, compact_rows=True)
     except Exception:
         gateway_rows = []
 
