@@ -18,6 +18,7 @@
 | 7 | [飞书流式卡片标题栏可关闭](#7-飞书流式卡片标题栏可关闭) | 已迁到飞书插件 | 可以 |
 | 8 | [飞书卡片按钮点击后有提示且确认能发到群里](#8-飞书卡片按钮点击后有提示且确认能发到群里) | gateway 核心（飞书那半在插件） | 可以 |
 | 9 | [关机暂存记下真实发送人，删掉无主消息](#9-关机暂存记下真实发送人删掉无主消息) | gateway 核心 | 可以 |
+| 10 | [网关会话列表避开 SQLite 外部排序写盘，轻量调用跳过 `system_prompts` 联表](#10-网关会话列表避开-sqlite-外部排序写盘轻量调用跳过-system_prompts-联表) | 持久层 + gateway | 可以 |
 
 v0.23.6 起飞书不在核心里了（`cad3ea20c7`），改由官方 `feishu` 插件提供。叠层里飞书那一半放在插件 fork
 [Adonis0123/hermes-official-plugins](https://github.com/Adonis0123/hermes-official-plugins/blob/adonis/PATCHES.md)（分支 `adonis`，装在 `~/.hermes/plugins/feishu`）。补丁 2、6、7
@@ -150,6 +151,36 @@ profile 存储打不开、路由查询出错（`_peer_row` 只打 DEBUG）、唯
 `test_real_message_event_stores_sender_id_string` 和 `test_recover_deletes_payload_no_session_owns`，
 之后删掉本条。
 
+## 10. 网关会话列表避开 SQLite 外部排序写盘，轻量调用跳过 `system_prompts` 联表
+
+**作用。** `persistence.sqlite.conversation._store.gateway.list_gateway_sessions` 原本在 SQLite 中对
+`SELECT sessions.*, COALESCE(sp.prompt, sessions.system_prompt) ...` 执行 `ORDER BY last_active DESC`。
+由于 `last_active` 是相关标量子查询且无 `LIMIT`，SQLite 会构造包含全部 `system_prompts.prompt`
+大文本的临时 B-tree 排序器（`USE TEMP B-TREE FOR ORDER BY`），每 5 分钟刷新 `channel_directory.json`
+时把数十 MB 数据写进临时排序文件。
+
+现在 `list_gateway_sessions` 去掉 SQL 的 `ORDER BY`，改在 Python 侧用 `_sqlite_desc_sort_key` 按与
+SQLite `ORDER BY ... DESC` 一致的存储类顺序（含 `NULL` 排末尾）排序，无论全量还是精简读取都不会再触发
+SQLite 外部排序写盘。同时新增 `compact_rows: bool = False`（与 `list_sessions`、`summary` 对齐）：
+设为 `True` 时使用 `_compact_session_cols` 并跳过 `LEFT JOIN system_prompts`；若以只读方式打开的旧版
+未迁移 `state.db` 缺少新版 `SCHEMA_SQL` 列（`OperationalError: no such column`），则通过只读
+`PRAGMA table_info(sessions)` 退回投影该库实际存在的非提示词列（不触发迁移）。`gateway/channel_directory.py`
+的 `_build_from_sessions_db` 与 `hermes_cli/status.py` 的 `_render_sessions` 都不读 `system_prompt`，均改传
+`compact_rows=True`。
+
+**文件。** `persistence/sqlite/conversation/_store/gateway.py`、`persistence/conversation/sessions.py`、
+`persistence/sqlite/conversation/sessions.py`、`gateway/channel_directory.py`、`hermes_cli/status.py`、
+`tests/contracts/_reference/conversation/sessions_listing.py`、
+`tests/persistence_sqlite/conversation/test_gateway_listing_no_temp_sort.py`
+
+**配置项。** 无。
+
+**能否提交上游？** 可以。纯性能与写盘优化，默认参数完全向后兼容。
+
+**何时去掉。** 上游 `list_gateway_sessions` 不再出现 `USE TEMP B-TREE FOR ORDER BY` 且
+`_build_from_sessions_db` 不再读取 `system_prompts` 后去掉本条，并核对
+`tests/persistence_sqlite/conversation/test_gateway_listing_no_temp_sort.py` 全部通过。
+
 ## 同步流程
 
 在 fork 的本地仓库里执行，`origin` = 本仓库，`upstream` = NousResearch（按你的 clone 调整 remote 名）。
@@ -166,7 +197,8 @@ git log --oneline "$old_base"..pre-sync   # 每个叠层提交都要在 range-di
 scripts/run_tests.sh tests/gateway/test_reset_display_tips.py \
   tests/gateway/test_session_info.py tests/hermes_cli/test_display_tips.py \
   tests/agent/test_turn_failure_copy_language.py tests/hermes_cli/test_auth_nous_provider.py \
-  tests/gateway/test_shutdown_flush.py tests/agent/test_i18n.py -q
+  tests/gateway/test_shutdown_flush.py tests/agent/test_i18n.py \
+  tests/persistence_sqlite/conversation/test_gateway_listing_no_temp_sort.py -q
 # 飞书那一半：把插件 fork 的 adonis 分支 rebase 到 plugin-catalog/feishu.yaml 里的 sha，再跑它的测试（见那边 PATCHES.md 的 Tests）
 hermes feishu send --help >/dev/null   # 脚本靠这个插件 CLI 发消息
 BASE=$(git describe --tags --abbrev=0 upstream-main)   # 例如 v2026.9.21
